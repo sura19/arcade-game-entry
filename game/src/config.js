@@ -23,20 +23,24 @@ export const PLAYER = {
   rim: 10,
 };
 
-// One falling thing: an ember the Kindler wants, or wet ash it must not touch.
-// value is the base score; fall is a speed multiplier; weight is the spawn share.
+// One falling thing: an ember the Kindler wants, wet ash it must not touch,
+// or a spiked cinder bomb it must dodge — the bomb zigzags, bursts a lantern
+// when caught, and STOKE cannot burn it. value is the base score; fall is a
+// speed multiplier; weight is the spawn share.
 export const EMBER_KINDS = {
   coal: { label: 'COAL', value: 10, color: '#ff7a1a', core: '#ffd9a0', radius: 10, fall: 1.0, weight: 55 },
   spark: { label: 'SPARK', value: 25, color: '#ffd23f', core: '#fffbe0', radius: 8, fall: 1.35, weight: 25 },
   gold: { label: 'GOLD', value: 100, color: '#ffb400', core: '#fff3c4', radius: 9, fall: 1.55, weight: 6 },
   ash: { label: 'ASH', value: 0, color: '#5b6472', core: '#9aa5b5', radius: 14, fall: 0.9, weight: 14 },
+  bomb: { label: 'BOMB', value: 0, color: '#e63946', core: '#ff8a80', radius: 13, fall: 1.1, weight: 8 },
 };
 
 export const WAVE = {
   quota: (wave) => 8 + wave * 2,
   fallSpeed: (wave) => 150 + wave * 14,
-  spawnEvery: (wave) => Math.max(0.5, 1.12 - wave * 0.05),
+  spawnEvery: (wave) => Math.max(0.42, 0.98 - wave * 0.06),
   ashChance: (wave) => Math.min(0.34, 0.08 + wave * 0.02),
+  bombChance: (wave) => (wave < 2 ? 0 : Math.min(0.12, 0.04 + wave * 0.008)),
   windMax: (wave) => 26 + wave * 5,
   bossHp: (wave) => (wave / 4) * 20 + 10,
 };

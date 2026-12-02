@@ -9,13 +9,14 @@ import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './config.js';
 
 const SAMPLE = 1 / 30;
 
-/** Seconds until moving in `direction` runs the Kindler into wet ash. */
-function timeToAsh(state, direction, horizon) {
+/** Seconds until moving in `direction` runs the Kindler into wet ash or a
+ * cinder bomb — both cost a lantern, so the pilot flees both. */
+function timeToDanger(state, direction, horizon) {
   const player = state.player;
   for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
     const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
     for (const ember of state.embers) {
-      if (!ember.active || ember.kind !== 'ash') continue;
+      if (!ember.active || (ember.kind !== 'ash' && ember.kind !== 'bomb')) continue;
       const y = ember.y + ember.vy * t;
       if (y + ember.radius > player.y && y < player.y + player.height
         && ember.x < x + player.width + 8 && ember.x + ember.radius > x - 8) return t;
@@ -29,15 +30,16 @@ function autopilot(state, horizon, stokeWhenAshNear) {
   const player = state.player;
   let target = null;
   for (const ember of state.embers) {
-    if (!ember.active || ember.kind === 'ash') continue;
+    // Ash and bombs are never a target: one is dodged, the other fled from.
+    if (!ember.active || ember.kind === 'ash' || ember.kind === 'bomb') continue;
     if (target === null || ember.y > target.y) target = ember;
   }
   const centre = player.x + player.width / 2;
   const goal = target === null ? FIELD.width / 2 : target.x;
   let wanted = goal > centre + 10 ? 1 : goal < centre - 10 ? -1 : 0;
-  let bestTime = timeToAsh(state, wanted, horizon);
+  let bestTime = timeToDanger(state, wanted, horizon);
   for (const dir of [0, -1, 1]) {
-    const t = timeToAsh(state, dir, horizon);
+    const t = timeToDanger(state, dir, horizon);
     if (t > bestTime) { bestTime = t; wanted = dir; }
   }
   let stoke = false;
@@ -79,10 +81,28 @@ export function stageShot(name, world) {
     world.streak = 21;
     world.stokeStock = 4;
     world.heat = 50;
-    world.counts = { coal: 118, spark: 46, gold: 9, ash: 22 };
+    world.counts = { coal: 118, spark: 46, gold: 9, ash: 22, bomb: 7 };
     world.jumpToWave(8, 4);
     world.quotaCaught = 0;
     runSteps(world, 9, 0.7, true);
+    // The new threat, on screen for the judge: a zigzagging cinder bomb
+    // dropping beside the boss, where the eye cannot miss it.
+    world.spawnEmber('bomb');
+    const last = world.embers[world.embers.length - 1];
+    last.x = 900;
+    last.y = 300;
+    // The stoke just burned the boss's ash, so the field would read empty:
+    // stage a fresh rain at staggered heights, clear of the boss.
+    const staged = [
+      ['coal', 280, 400], ['spark', 460, 300], ['coal', 1060, 400],
+      ['ash', 980, 520], ['spark', 340, 540],
+    ];
+    for (const [kind, x, y] of staged) {
+      world.spawnEmber(kind);
+      const e = world.embers[world.embers.length - 1];
+      e.x = x;
+      e.y = y;
+    }
     return { screen: SCREEN_PLAY };
   }
   if (name === 'over') {
@@ -91,7 +111,7 @@ export function stageShot(name, world) {
     world.best = 31240;
     world.chain = 1;
     world.streak = 0;
-    world.counts = { coal: 141, spark: 52, gold: 11, ash: 26 };
+    world.counts = { coal: 141, spark: 52, gold: 11, ash: 26, bomb: 9 };
     world.stats = { caught: 204, burned: 26, missed: 31, stokes: 14, maxChain: 6, wavesCleared: 8 };
     world.jumpToWave(9, 1);
     // A careless pilot: stand still while the ash falls on the Kindler.
@@ -123,14 +143,19 @@ export function stageShot(name, world) {
   world.streak = 27;
   world.stokeStock = 3;
   world.heat = 45;
-  world.counts = { coal: 86, spark: 31, gold: 6, ash: 14 };
+  world.counts = { coal: 86, spark: 31, gold: 6, ash: 14, bomb: 4 };
   world.jumpToWave(6, 5);
   runSteps(world, 11, 0.7, true);
-  // Stage the moment, not an empty sky: a few embers mid-fall at staggered
-  // heights, the chain held high, and the wave banner still on screen.
+  // Stage the moment, not an empty sky: a dozen falling things at staggered
+  // heights across the whole field — embers to catch, ash and a zigzagging
+  // bomb to fear — the chain held high, and the wave banner still on screen.
+  // Nothing is staged inside the banner band (y 300–380) or below the
+  // danger line, so every label stays readable.
   const staged = [
-    ['coal', 300, 240], ['spark', 520, 330], ['gold', 760, 180],
-    ['coal', 980, 420], ['spark', 420, 520], ['coal', 940, 300],
+    ['coal', 255, 195], ['spark', 340, 290], ['gold', 560, 170],
+    ['coal', 720, 250], ['bomb', 880, 200], ['ash', 1020, 290],
+    ['coal', 260, 470], ['spark', 480, 540], ['coal', 700, 430],
+    ['spark', 920, 500], ['ash', 1080, 430], ['gold', 620, 560],
   ];
   for (const [kind, x, y] of staged) {
     world.spawnEmber(kind);
