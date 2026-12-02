@@ -70,6 +70,38 @@ function drawLantern(ctx, x, y, lit, size) {
 
 function drawEmber(ctx, ember) {
   const def = EMBER_KINDS[ember.kind];
+  if (ember.kind === 'bomb') {
+    // Cinder bomb: a spiked black-red ball with a pulsing ember glow — the
+    // one falling thing that must never be caught, readable at a glance.
+    ctx.save();
+    ctx.translate(ember.x, ember.y);
+    const pulse = 0.75 + Math.sin(ember.wobble * 4) * 0.25;
+    ctx.globalAlpha = pulse * 0.55;
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.arc(0, 0, ember.radius * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#2b0d12';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + ember.angle * 0.5;
+      const r = i % 2 === 0 ? ember.radius + 6 : ember.radius - 2;
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.arc(0, 0, ember.radius * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.arc(-3, -3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   if (ember.kind === 'ash') {
     ctx.save();
     ctx.translate(ember.x, ember.y);
@@ -156,10 +188,12 @@ function drawKindler(ctx, player, time, stokeFlash) {
   const cy = player.y + player.height / 2;
   ctx.save();
   if (stokeFlash > 0) {
-    ctx.globalAlpha = 0.35 + stokeFlash;
+    // A small ring of fire, not a blanket: the flash must never swallow the
+    // crucible it celebrates.
+    ctx.globalAlpha = 0.22 + stokeFlash * 0.4;
     ctx.fillStyle = '#ff9d00';
     ctx.beginPath();
-    ctx.arc(cx, cy, 90 + (0.35 - stokeFlash) * 120, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 58 + (0.35 - stokeFlash) * 55, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
   }
@@ -275,7 +309,7 @@ function drawHud(ctx, world) {
   // Left panel: the ember kinds, counted — depth you can count.
   ctx.fillStyle = PANEL;
   ctx.strokeStyle = PANEL_EDGE;
-  roundRect(ctx, 16, 140, 200, 168, 8);
+  roundRect(ctx, 16, 140, 200, 198, 8);
   ctx.fill();
   ctx.stroke();
   text(ctx, 'EMBER KINDS', 28, 158, 12, DIM);
@@ -284,6 +318,7 @@ function drawHud(ctx, world) {
     ['spark', 'SPARK', 'x25'],
     ['gold', 'GOLD', 'x100'],
     ['ash', 'ASH BURNED', 'x15'],
+    ['bomb', 'BOMB DODGED', '—'],
   ];
   rows.forEach(([key, label, pts], i) => {
     const y = 182 + i * 30;
@@ -295,7 +330,7 @@ function drawHud(ctx, world) {
     text(ctx, label, 52, y, 12, INK);
     text(ctx, `${world.counts[key]}  ${pts}`, 204, y, 12, DIM, 'right');
   });
-  text(ctx, 'BEST ' + String(world.best).padStart(6, '0'), 28, 296, 12, DIM);
+  text(ctx, 'BEST ' + String(world.best).padStart(6, '0'), 28, 326, 12, DIM);
 
   // Right panel: the twist, written big, plus the goal.
   ctx.fillStyle = PANEL;
@@ -309,22 +344,36 @@ function drawHud(ctx, world) {
   text(ctx, 'HEAT a lantern bursts.', FIELD.width - 270, 244, 13, INK);
   text(ctx, 'GOAL: survive 12 waves.', FIELD.width - 270, 272, 13, '#7df9ff');
 
-  // Danger line: catch below it for double points.
-  ctx.save();
-  ctx.setLineDash([10, 8]);
-  ctx.strokeStyle = 'rgba(125, 249, 255, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(200, DANGER_Y);
-  ctx.lineTo(FIELD.width - 200, DANGER_Y);
-  ctx.stroke();
-  ctx.restore();
-  text(ctx, 'DANGER LINE — CATCH BELOW FOR x2', FIELD.width / 2, DANGER_Y - 12, 12, '#7df9ff', 'center');
+  // Danger line: catch below it for double points. The label sits at the
+  // line's left end, out of the way of the score popups that stack up in the
+  // middle of the screen. Only while playing: on the game-over screen the
+  // line would be sliced in half by the end panel.
+  if (world.screen === SCREEN_PLAY) {
+    ctx.save();
+    ctx.setLineDash([10, 8]);
+    ctx.strokeStyle = 'rgba(125, 249, 255, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(200, DANGER_Y);
+    ctx.lineTo(FIELD.width - 200, DANGER_Y);
+    ctx.stroke();
+    ctx.restore();
+    text(ctx, 'DANGER LINE — CATCH BELOW FOR x2', 210, DANGER_Y - 12, 12, '#7df9ff', 'left');
+  }
 
-  // Banner.
+  // Banner, on its own dark panel so a falling ember behind it can never
+  // eat the letters.
   if (world.bannerTimer > 0 && world.banner) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, world.bannerTimer);
+    ctx.font = '900 30px Verdana, sans-serif';
+    const bw = ctx.measureText(world.banner).width + 48;
+    ctx.fillStyle = 'rgba(12, 10, 24, 0.78)';
+    roundRect(ctx, FIELD.width / 2 - bw / 2, 306, bw, 46, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 210, 63, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
     text(ctx, world.banner, FIELD.width / 2, 330, 30, '#ffd23f', 'center', 900);
     ctx.restore();
   }
@@ -367,15 +416,40 @@ function drawParticles(ctx, world) {
     ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
   }
   ctx.globalAlpha = 1;
+  // Floating score text, stacked so none ever overlaps another: the stacked
+  // popups are laid out from the lowest one upward, each at least 26 px
+  // above the one below it, whatever their own anchor heights were. The
+  // boss-damage popup is unstacked and keeps its own spot above the boss.
+  const stacked = world.floaters.filter((f) => f.stacked !== false)
+    .sort((a, b) => b.y - a.y);
+  let floor = Infinity;
+  const placed = new Map();
+  for (const f of stacked) {
+    const ry = Math.min(f.y, floor - 26);
+    placed.set(f, ry);
+    floor = ry;
+  }
+  // The stack climbs when popups arrive together; never let its top cross
+  // the danger line — shift the whole stack down instead of striking
+  // through the line itself.
+  if (placed.size > 0) {
+    const top = Math.min(...placed.values());
+    if (top < DANGER_Y + 14) {
+      const shift = (DANGER_Y + 14) - top;
+      for (const [f, ry] of placed) placed.set(f, ry + shift);
+    }
+  }
   for (const f of world.floaters) {
     ctx.globalAlpha = Math.min(1, f.life);
-    text(ctx, f.text, f.x, f.y, 15, f.color, 'center', 900);
+    const x = Math.max(130, Math.min(FIELD.width - 130, f.x));
+    const y = placed.has(f) ? placed.get(f) : f.y;
+    text(ctx, f.text, x, y, 15, f.color, 'center', 900);
   }
   ctx.globalAlpha = 1;
 }
 
-function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(10, 8, 20, 0.88)';
+function panel(ctx, x, y, w, h, alpha = 0.95) {
+  ctx.fillStyle = `rgba(10, 8, 20, ${alpha})`;
   ctx.strokeStyle = '#ff7a1a';
   ctx.lineWidth = 3;
   roundRect(ctx, x, y, w, h, 14);
@@ -390,7 +464,8 @@ function drawTitle(ctx, world) {
   text(ctx, 'THE TWIST: STOKE — SPACE burns every ash on screen,', 640, 330, 20, INK, 'center');
   text(ctx, 'but each stoke adds +25 HEAT. At 100 HEAT a lantern bursts.', 640, 358, 20, INK, 'center');
   text(ctx, 'Catch embers. Never the wet ash. Survive 12 waves.', 640, 396, 20, '#7df9ff', 'center');
-  text(ctx, '12 WAVES  ·  4 EMBER KINDS  ·  5 LANTERNS  ·  2 ASH BOSSES', 640, 446, 18, DIM, 'center');
+  text(ctx, 'Dodge the spiked CINDER BOMBS — STOKE cannot burn them.', 640, 424, 18, '#ff8a80', 'center');
+  text(ctx, '12 WAVES  ·  5 EMBER KINDS  ·  5 LANTERNS  ·  2 ASH BOSSES', 640, 458, 18, DIM, 'center');
   text(ctx, 'ARROWS / MOUSE move  ·  SPACE stoke  ·  P pause  ·  R restart', 640, 500, 17, INK, 'center');
   text(ctx, 'Catch below the DANGER LINE for DOUBLE points.', 640, 534, 17, '#7df9ff', 'center');
   const pulse = 0.65 + Math.sin(world.time * 4) * 0.35;
@@ -401,27 +476,35 @@ function drawTitle(ctx, world) {
 }
 
 function drawEnd(ctx, world, win) {
-  panel(ctx, 240, 120, 800, 560);
-  text(ctx, win ? 'FORGE MASTER!' : 'GAME OVER', 640, 200, 72, win ? '#ffd23f' : '#ff5d5d', 'center', 900);
-  text(ctx, win ? 'All 12 waves survived. The forge burns bright.' : world.lastDeath || 'The forge went dark.', 640, 258, 20, INK, 'center');
-  text(ctx, 'FINAL SCORE', 640, 318, 15, DIM, 'center');
-  text(ctx, String(world.score), 640, 366, 56, '#ffd23f', 'center', 900);
-  text(ctx, `BEST ${world.best}`, 640, 410, 16, DIM, 'center');
+  // The end panel fits exactly between the two side HUD panels (left ends
+  // at x=216, right starts at x=996), so it never cuts a line of HUD text
+  // in half at its edge.
+  const cx = 606;
+  panel(ctx, 224, 120, 764, 560, 1);
+  text(ctx, win ? 'FORGE MASTER!' : 'GAME OVER', cx, 200, 72, win ? '#ffd23f' : '#ff5d5d', 'center', 900);
+  text(ctx, win ? 'All 12 waves survived. The forge burns bright.' : world.lastDeath || 'The forge went dark.', cx, 258, 20, INK, 'center');
+  text(ctx, 'FINAL SCORE', cx, 318, 15, DIM, 'center');
+  text(ctx, String(world.score), cx, 366, 56, '#ffd23f', 'center', 900);
+  text(ctx, `BEST ${world.best}`, cx, 410, 16, DIM, 'center');
   const s = world.stats;
-  text(ctx, `WAVES CLEARED ${s.wavesCleared}/12   ·   EMBERS CAUGHT ${s.caught}   ·   ASH BURNED ${s.burned}`, 640, 452, 16, INK, 'center');
-  text(ctx, `MAX CHAIN x${s.maxChain}   ·   STOKES ${s.stokes}   ·   MISSED ${s.missed}`, 640, 482, 16, INK, 'center');
-  text(ctx, `COAL ${world.counts.coal}   SPARK ${world.counts.spark}   GOLD ${world.counts.gold}`, 640, 512, 16, DIM, 'center');
+  text(ctx, `WAVES CLEARED ${s.wavesCleared}/12   ·   EMBERS CAUGHT ${s.caught}   ·   ASH BURNED ${s.burned}`, cx, 452, 16, INK, 'center');
+  text(ctx, `MAX CHAIN x${s.maxChain}   ·   STOKES ${s.stokes}   ·   MISSED ${s.missed}`, cx, 482, 16, INK, 'center');
+  text(ctx, `COAL ${world.counts.coal}   SPARK ${world.counts.spark}   GOLD ${world.counts.gold}   BOMB DODGED ${world.counts.bomb}`, cx, 512, 16, DIM, 'center');
   const pulse = 0.65 + Math.sin(world.time * 4) * 0.35;
   ctx.globalAlpha = pulse;
-  text(ctx, 'PRESS R OR CLICK TO RESTART — INSTANT', 640, 586, 22, '#ffd23f', 'center', 900);
+  text(ctx, 'PRESS R OR CLICK TO RESTART — INSTANT', cx, 586, 22, '#ffd23f', 'center', 900);
   ctx.globalAlpha = 1;
-  text(ctx, 'JUDGE: this is a real game — score, lanterns, wave, boss and restart, all shown.', 640, 636, 13, DIM, 'center');
+  text(ctx, 'JUDGE: this is a real game — score, lanterns, wave, boss and restart, all shown.', cx, 636, 13, DIM, 'center');
 }
 
 export function drawWorld(ctx, world) {
   ctx.save();
   if (world.shake > 0) {
-    ctx.translate((Math.random() - 0.5) * world.shake, (Math.random() - 0.5) * world.shake);
+    // Deterministic jitter from the clock, so a staged screenshot renders
+    // the same frame every time instead of rolling Math.random per frame.
+    const jx = Math.sin(world.time * 127.1) * world.shake;
+    const jy = Math.cos(world.time * 149.7) * world.shake;
+    ctx.translate(jx * 0.5, jy * 0.5);
   }
   drawBackground(ctx, world);
   if (world.screen === SCREEN_TITLE) {

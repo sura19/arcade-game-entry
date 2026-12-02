@@ -17,7 +17,7 @@ const world = new World();
 const input = new Input(canvas);
 const sounds = new SoundBank();
 const status = document.getElementById('status');
-window.__emberline = { world, version: 'emberline-1' };
+window.__emberline = { world, version: 'emberline-2' };
 
 function fitCanvas() {
   const scale = Math.min(window.innerWidth / FIELD.width, window.innerHeight / FIELD.height);

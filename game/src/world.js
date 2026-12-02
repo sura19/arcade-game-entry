@@ -23,11 +23,11 @@ export const EVENT_WIN = 'win';
 const KIND_KEYS = ['coal', 'spark', 'gold'];
 
 function freshStats() {
-  return { caught: 0, burned: 0, missed: 0, stokes: 0, maxChain: 1, wavesCleared: 0 };
+  return { caught: 0, burned: 0, missed: 0, stokes: 0, maxChain: 1, wavesCleared: 0, bombsCaught: 0 };
 }
 
 function freshCounts() {
-  return { coal: 0, spark: 0, gold: 0, ash: 0 };
+  return { coal: 0, spark: 0, gold: 0, ash: 0, bomb: 0 };
 }
 
 export class World {
@@ -100,6 +100,7 @@ export class World {
     if (!kind) {
       const roll = this.rng();
       if (roll < WAVE.ashChance(wave)) kind = 'ash';
+      else if (roll < WAVE.ashChance(wave) + WAVE.bombChance(wave)) kind = 'bomb';
       else {
         const table = KIND_KEYS.map((key) => ({ key, weight: EMBER_KINDS[key].weight }));
         kind = pickWeighted(this.rng, table).key;
@@ -160,8 +161,11 @@ export class World {
     else this.showBanner(`WAVE ${wave}`);
   }
 
-  addFloater(x, y, text, color) {
-    this.floaters.push({ x, y, text, color, life: 1.1 });
+  // Floating score text. `stacked` ones are laid out by the renderer in a
+  // vertical stack with a guaranteed gap, so two popups can never overlap;
+  // the boss-damage popup keeps its own spot above the boss instead.
+  addFloater(x, y, text, color, stacked = true) {
+    this.floaters.push({ x, y, text, color, life: 1.1, stacked });
   }
 
   burst(x, y, color, count, speed) {
@@ -207,8 +211,31 @@ export class World {
     if (this.lanterns <= 0) this.gameOver();
   }
 
+  // A cinder bomb is worse than ash: it zigzags to dodge the eye, STOKE
+  // cannot burn it, and catching it bursts a lantern outright.
+  hitBomb(ember) {
+    ember.active = false;
+    this.lanterns -= 1;
+    this.streak = 0;
+    this.chain = 1;
+    this.stats.bombsCaught += 1;
+    this.shake = 18;
+    this.flash = 0.6;
+    this.lastDeath = 'Caught a cinder bomb — a lantern burst';
+    this.burst(ember.x, ember.y, '#e63946', 26, 280);
+    this.addFloater(ember.x, ember.y - 14, 'BOMB! LANTERN LOST', '#ff5d5d');
+    this.events.push(EVENT_ASH);
+    if (this.lanterns <= 0) this.gameOver();
+  }
+
   missEmber(ember) {
     ember.active = false;
+    if (ember.kind === 'bomb') {
+      // A bomb that hits the ground is a dodge, not a miss: the chain holds
+      // and the dodge is counted for the HUD.
+      this.counts.bomb += 1;
+      return;
+    }
     this.streak = 0;
     this.chain = 1;
     this.stats.missed += 1;
@@ -227,6 +254,8 @@ export class World {
     this.shake = Math.max(this.shake, 6);
     let burned = 0;
     for (const ember of this.embers) {
+      // Only wet ash burns. Cinder bombs are too hot already — STOKE cannot
+      // clear them, so a bomb in the air still has to be dodged.
       if (ember.active && ember.kind === 'ash') {
         ember.active = false;
         burned += 1;
@@ -244,7 +273,8 @@ export class World {
     }
     if (this.boss) {
       this.boss.hp -= STOKE_BOSS_DAMAGE;
-      this.addFloater(this.boss.x, this.boss.y + 52, `-${STOKE_BOSS_DAMAGE} BOSS`, '#ff5d5d');
+      // The boss popup keeps its own spot above the boss, outside the stack.
+      this.addFloater(this.boss.x, this.boss.y + 52, `-${STOKE_BOSS_DAMAGE} BOSS`, '#ff5d5d', false);
       if (this.boss.hp <= 0) this.defeatBoss();
     }
     this.events.push(EVENT_STOKE);
@@ -278,12 +308,14 @@ export class World {
     this.lanterns = 0;
     this.screen = SCREEN_OVER;
     this.best = Math.max(this.best, this.score);
+    this.floaters = [];
     this.events.push(EVENT_OVER);
   }
 
   winGame() {
     this.screen = SCREEN_WIN;
     this.best = Math.max(this.best, this.score);
+    this.floaters = [];
     this.events.push(EVENT_WIN);
   }
 
@@ -307,7 +339,9 @@ export class World {
       boss.rainTimer = range(this.rng, 0.9, 1.5);
       const count = 3 + Math.floor(this.wave / 4);
       for (let i = 0; i < count; i += 1) {
-        const kind = this.rng() < 0.55 ? 'ash' : (this.rng() < 0.5 ? 'coal' : 'spark');
+        // From wave 8 the boss mixes spiked bombs into its rain.
+        const kind = (this.wave >= 8 && this.rng() < 0.15) ? 'bomb'
+          : this.rng() < 0.55 ? 'ash' : (this.rng() < 0.5 ? 'coal' : 'spark');
         this.spawnEmber(kind);
         const last = this.embers[this.embers.length - 1];
         last.x = boss.x + range(this.rng, -110, 110);
@@ -330,12 +364,15 @@ export class World {
       ember.angle += ember.spin * dt;
       ember.wobble += dt * 3;
       ember.x += Math.sin(ember.wobble) * 6 * dt;
+      // Bombs zigzag hard, so the eye can tell them from embers at a glance.
+      if (ember.kind === 'bomb') ember.x += Math.sin(ember.wobble * 2.2) * 55 * dt;
       if (ember.x < 10) ember.x = 10;
       if (ember.x > FIELD.width - 10) ember.x = FIELD.width - 10;
       const inCrucible = ember.y + ember.radius > py0 + 4 && ember.y - ember.radius < py1
         && ember.x > px0 - 4 && ember.x < px1 + 4;
       if (inCrucible) {
         if (ember.kind === 'ash') this.hitAsh(ember);
+        else if (ember.kind === 'bomb') this.hitBomb(ember);
         else this.catchEmber(ember);
         if (this.screen !== SCREEN_PLAY) return;
         continue;
@@ -404,6 +441,9 @@ export class World {
     if (this.spawnTimer <= 0 && !this.boss) {
       this.spawnTimer = WAVE.spawnEvery(this.wave) * range(this.rng, 0.8, 1.2);
       this.spawnEmber();
+      // Denser skies from mid-game on: sometimes two fall at once, so the
+      // screen stays full of threats instead of one ember at a time.
+      if (this.rng() < this.wave * 0.035) this.spawnEmber();
     }
     this.updateEmbers(dt);
     this.updateParticles(dt);
